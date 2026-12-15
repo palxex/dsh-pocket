@@ -502,6 +502,13 @@ test('lib/index.js 模块可加载，apply 可调用（防模块级 ReferenceErr
   assert.ok(true, 'apply 正常路径不抛错');
 });
 
+test('launchTokenFromEntries：从 webserver/entry-url 提取 DSH 0.3 启动 token', async () => {
+  const { launchTokenFromEntries } = await import('../lib/index.js');
+  assert.equal(launchTokenFromEntries([{ label: 'dsh web', url: 'http://127.0.0.1:3080/?token=abc123' }]), 'abc123');
+  assert.equal(launchTokenFromEntries([{ label: '其它', url: 'https://example.test/' }]), '');
+  assert.equal(launchTokenFromEntries(undefined), '');
+});
+
 test('compareVersions：语义化版本比较', async () => {
   const { compareVersions } = await import('../client/api.js');
   assert.ok(compareVersions('1.0.5', '1.0.4') > 0);

@@ -301,6 +301,21 @@ function PocketSettingsTab({ rpcCall, t }) {
   // 高级地址行的自定义主机名输入（DDNS 域名登记，issue：公网 PIN 判定脱节）
   const [customHost, setCustomHost] = useState('');
 
+  // 高级端口行（issue #70 UI 化）：手动指定代理端口。改端口不热生效（socket 已绑定），
+  // 保存后需重启 dsh；手动指定端口被占时服务端直接报错、不再静默顺延。
+  const [portOpen, setPortOpen] = useState(false);
+  const [customPort, setCustomPort] = useState('');
+  const saveProxyPort = async (portOverride) => {
+    const port = portOverride !== undefined ? portOverride : Number(customPort);
+    if (!Number.isInteger(port) || (port !== 0 && (port < 1 || port > 65535))) return;
+    try {
+      setStatus(await call(POCKET_ENDPOINTS.proxySetPort, { port }));
+      setCustomPort('');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   // 自定义访问密码（issue #33）：公网/局域网各自设固定 8–64 位密码（英文字母大小写或数字）；自定义后公网不再自动轮换。
   // customPin: { which: 'public'|'lan', value, err } | null —— 正在输入自定义密码的区块
   const [customPin, setCustomPin] = useState(null);
@@ -487,6 +502,28 @@ function PocketSettingsTab({ rpcCall, t }) {
                   }),
                   h('button', { style: { ...styles.btn, height: 28, padding: '0 10px', fontSize: 12 }, disabled: !customHost, onClick: () => { setLanAddress(customHost); setCustomHost(''); } }, t('lanAddressHostSave')),
                 ),
+              ) : null),
+            // 高级：手动选端口（issue #70 UI 化，默认收起）——手动指定后端口被占不再静默顺延
+            row(t('advPort'),
+              h('button', { style: { border: 'none', background: 'none', font: 'inherit', cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', padding: 0 }, onClick: () => setPortOpen((v) => !v) },
+                (status?.proxyPortManual ? String(status.proxyPortManual) : t('proxyPortAuto')) + ' ›'),
+              portOpen ? h('div', { style: { marginTop: 8 } },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                  h('input', {
+                    type: 'text',
+                    inputMode: 'numeric',
+                    placeholder: t('proxyPortPlaceholder'),
+                    value: customPort,
+                    onChange: (e) => setCustomPort(e.target.value.replace(/[^0-9]/g, '').slice(0, 5)),
+                    onKeyDown: (e) => { if (e.key === 'Enter' && customPort) saveProxyPort(); },
+                    style: { font: 'inherit', fontSize: 12, height: 28, width: 110, padding: '0 8px', borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', background: 'var(--dsw-alias-bg-layer-1,#fff)', color: 'var(--dsw-alias-label-primary,inherit)' },
+                  }),
+                  h('button', { style: { ...styles.btn, height: 28, padding: '0 10px', fontSize: 12 }, disabled: !customPort, onClick: () => saveProxyPort() }, t('save')),
+                  status?.proxyPortManual ? h('button', { style: { ...styles.btn, height: 28, padding: '0 10px', fontSize: 12 }, onClick: () => saveProxyPort(0) }, t('proxyPortAuto')) : null,
+                ),
+                h('div', { style: { ...styles.muted, marginTop: 6, lineHeight: 1.5 } },
+                  fmt(t, 'proxyPortSummary', { actual: status?.proxyPort ?? '—' })),
+                h('div', { style: { ...styles.muted, marginTop: 2, lineHeight: 1.5 } }, t('proxyPortHint')),
               ) : null),
           )
           : h('div', { style: styles.muted }, t('lanStarting'))),

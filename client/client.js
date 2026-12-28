@@ -52,6 +52,7 @@ var POCKET_ENDPOINTS = Object.freeze({
   lanTokenRefresh: "token.lanRefresh",
   lanAuthSetEnabled: "lanAuth.setEnabled",
   lanSetOverride: "lan.setOverride",
+  proxySetPort: "proxy.setPort",
   lanSetEnabled: "lan.setEnabled",
   pinSetCustom: "pin.setCustom",
   pocketReset: "pocket.reset"
@@ -91,6 +92,7 @@ function redactStatus(s) {
   return {
     proxyRunning: s?.proxyRunning === true,
     proxyPort: s?.proxyPort ?? null,
+    proxyPortManual: Number(s?.proxyPortManual) || 0,
     lanUrl: s?.lanUrl ?? null,
     lanQr: s?.lanQr ?? null,
     lanCandidates: Array.isArray(s?.lanCandidates) ? s.lanCandidates : [],
@@ -132,6 +134,11 @@ var zh = {
   "pinLabel": "\u8BBF\u95EE\u5BC6\u7801",
   "modeLabel": "\u5730\u5740\u6A21\u5F0F",
   "advAddress": "\u9AD8\u7EA7 \xB7 \u624B\u52A8\u9009\u5730\u5740",
+  "advPort": "\u9AD8\u7EA7 \xB7 \u624B\u52A8\u9009\u7AEF\u53E3",
+  "proxyPortAuto": "\u81EA\u52A8\uFF08\u9ED8\u8BA4 3081\uFF09",
+  "proxyPortPlaceholder": "\u7AEF\u53E3\uFF0C\u5982 3081",
+  "proxyPortSummary": "\u5F53\u524D\u5B9E\u9645\u7AEF\u53E3\uFF1A{actual}\u3002\u6539\u52A8\u4FDD\u5B58\u540E\u9700\u91CD\u542F dsh \u751F\u6548",
+  "proxyPortHint": "\u624B\u52A8\u6307\u5B9A\u7684\u7AEF\u53E3\u88AB\u5360\u7528\u65F6\u5C06\u76F4\u63A5\u62A5\u9519\uFF0C\u4E0D\u518D\u81EA\u52A8\u987A\u5EF6\u5230\u5176\u4ED6\u7AEF\u53E3",
   "wanOffHint": "\u5F00\u542F\u540E\u53EF\u4ECE\u4EFB\u4F55\u7F51\u7EDC\u8BBF\u95EE\uFF08\u6BCF\u6B21\u5F00\u542F\u9700\u786E\u8BA4\u514D\u8D23\u58F0\u660E\uFF09",
   "resetFactory": "\u{1F9F9} \u6062\u590D\u51FA\u5382\u8BBE\u7F6E",
   "resetGo": "\u6062\u590D",
@@ -226,6 +233,11 @@ var en = {
   "pinLabel": "Access PIN",
   "modeLabel": "Address mode",
   "advAddress": "Advanced \xB7 Pick address",
+  "advPort": "Advanced \xB7 Manual port",
+  "proxyPortAuto": "Auto (default 3081)",
+  "proxyPortPlaceholder": "port, e.g. 3081",
+  "proxyPortSummary": "Actual port: {actual}. Restart dsh after saving changes",
+  "proxyPortHint": "A manually set port that is busy fails with an error instead of silently shifting to another port",
   "wanOffHint": "Reachable from any network once enabled (a disclaimer is confirmed on each enable)",
   "resetFactory": "\u{1F9F9} Factory reset",
   "resetGo": "Reset",
@@ -537,6 +549,18 @@ function PocketSettingsTab({ rpcCall, t }) {
     }
   };
   const [customHost, setCustomHost] = (0, import_react.useState)("");
+  const [portOpen, setPortOpen] = (0, import_react.useState)(false);
+  const [customPort, setCustomPort] = (0, import_react.useState)("");
+  const saveProxyPort = async (portOverride) => {
+    const port = portOverride !== void 0 ? portOverride : Number(customPort);
+    if (!Number.isInteger(port) || port !== 0 && (port < 1 || port > 65535)) return;
+    try {
+      setStatus(await call(POCKET_ENDPOINTS.proxySetPort, { port }));
+      setCustomPort("");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
   const [customPin, setCustomPin] = (0, import_react.useState)(null);
   const saveCustomPin = async (which) => {
     try {
@@ -753,6 +777,42 @@ function PocketSettingsTab({ rpcCall, t }) {
                 setCustomHost("");
               } }, t("lanAddressHostSave"))
             )
+          ) : null
+        ),
+        // 高级：手动选端口（issue #70 UI 化，默认收起）——手动指定后端口被占不再静默顺延
+        row(
+          t("advPort"),
+          (0, import_react.createElement)(
+            "button",
+            { style: { border: "none", background: "none", font: "inherit", cursor: "pointer", fontSize: 12, color: "var(--dsw-alias-label-tertiary,#8b93a1)", padding: 0 }, onClick: () => setPortOpen((v) => !v) },
+            (status?.proxyPortManual ? String(status.proxyPortManual) : t("proxyPortAuto")) + " \u203A"
+          ),
+          portOpen ? (0, import_react.createElement)(
+            "div",
+            { style: { marginTop: 8 } },
+            (0, import_react.createElement)(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } },
+              (0, import_react.createElement)("input", {
+                type: "text",
+                inputMode: "numeric",
+                placeholder: t("proxyPortPlaceholder"),
+                value: customPort,
+                onChange: (e) => setCustomPort(e.target.value.replace(/[^0-9]/g, "").slice(0, 5)),
+                onKeyDown: (e) => {
+                  if (e.key === "Enter" && customPort) saveProxyPort();
+                },
+                style: { font: "inherit", fontSize: 12, height: 28, width: 110, padding: "0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" }
+              }),
+              (0, import_react.createElement)("button", { style: { ...styles.btn, height: 28, padding: "0 10px", fontSize: 12 }, disabled: !customPort, onClick: () => saveProxyPort() }, t("save")),
+              status?.proxyPortManual ? (0, import_react.createElement)("button", { style: { ...styles.btn, height: 28, padding: "0 10px", fontSize: 12 }, onClick: () => saveProxyPort(0) }, t("proxyPortAuto")) : null
+            ),
+            (0, import_react.createElement)(
+              "div",
+              { style: { ...styles.muted, marginTop: 6, lineHeight: 1.5 } },
+              fmt(t, "proxyPortSummary", { actual: status?.proxyPort ?? "\u2014" })
+            ),
+            (0, import_react.createElement)("div", { style: { ...styles.muted, marginTop: 2, lineHeight: 1.5 } }, t("proxyPortHint"))
           ) : null
         )
       ) : (0, import_react.createElement)("div", { style: styles.muted }, t("lanStarting"))

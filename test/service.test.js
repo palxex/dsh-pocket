@@ -257,6 +257,70 @@ test('RPC：lan.setOverride 设置/清除覆盖地址，非法 IP 被拒绝', as
   await service.dispose();
 });
 
+test('RPC：proxy.setPort 持久化手动端口并回完整 status（issue #70 UI 化）', async () => {
+  const internals = stubInternals();
+  let stored = 0;
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const conn = fakeCtxConnection();
+  installPocketRpc({ connection: conn }, {
+    service,
+    getProxyPortManual: () => stored,
+    setProxyPort: (v) => {
+      const n = Number(v);
+      if (Number.isInteger(n) && n >= 1 && n <= 65535) { stored = n; return n; }
+      stored = 0;
+      return 0;
+    },
+    log: { error() {}, warn() {} },
+  });
+  await service.startProxy();
+
+  const set = await conn.handler(POCKET_ENDPOINTS.proxySetPort, { port: 4800 });
+  assert.equal(set.ok, true);
+  assert.equal(set.value.proxyPortManual, 4800, '手动端口已保存并回显');
+  assert.equal(set.value.lanToken !== undefined, true, '返回完整 status（不丢 token 等字段）');
+
+  const clear = await conn.handler(POCKET_ENDPOINTS.proxySetPort, { port: 0 });
+  assert.equal(clear.ok, true);
+  assert.equal(clear.value.proxyPortManual, 0, '0 = 清除回自动');
+
+  await service.dispose();
+});
+
+test('手动指定端口被占：直接报错不再顺延（设置页「高级·手动选端口」语义）', async () => {
+  const internals = stubInternals();
+  internals.createProxy = async ({ port }) => {
+    const e = new Error('listen EADDRINUSE: address already in use 0.0.0.0:' + port);
+    e.code = 'EADDRINUSE';
+    throw e;
+  };
+  const service = createPocketService({ dshPort: 3080, port: 4700, manualPort: true, internals });
+  await assert.rejects(
+    () => service.startProxy(),
+    (err) => err.code === 'EADDRINUSE' && /已被占用（手动指定）/.test(err.message),
+    '手动端口占用应报「已被占用（手动指定）」而非顺延',
+  );
+  await service.dispose();
+});
+
+test('默认端口被占：仍自动顺延（桌面/普通环境同跑兼容）', async () => {
+  const internals = stubInternals();
+  let first = true;
+  internals.createProxy = async ({ port }) => {
+    if (first) {
+      first = false;
+      const e = new Error('listen EADDRINUSE');
+      e.code = 'EADDRINUSE';
+      throw e;
+    }
+    return { port, close: async () => {} };
+  };
+  const service = createPocketService({ dshPort: 3080, port: 3081, internals });
+  const proxy = await service.startProxy();
+  assert.equal(proxy.port, 3082, '默认端口占用时顺延到下一个端口');
+  await service.dispose();
+});
+
 test('RPC：lan.setEnabled 设置局域网访问总开关并回写到 status', async () => {
   const internals = stubInternals();
   let lanOn = true;
